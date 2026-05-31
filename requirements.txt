@@ -1,0 +1,15 @@
+# ============================================================
+# AntiGravity Option Selling Engine — Python dependencies
+# NorenRestApiPy is bundled in ./NorenRestApiPy/ (no pip install needed)
+# ============================================================
+
+streamlit>=1.32.0
+pyotp>=2.9.0
+pandas>=2.0.0
+numpy>=1.24.0
+plotly>=5.18.0
+cryptography>=42.0.0
+python-dateutil>=2.8.2
+requests>=2.31.0
+websocket-client>=1.6.0
+PyYAML>=6.0
