@@ -103,6 +103,7 @@ class AppState:
             name="BANKNIFTY", index_token=config.BANKNIFTY_INDEX_TOKEN
         )
         self._positions: List[Position] = []
+        self._token_map: Dict[str, str] = {}  # "NFO|55123" -> trade_id
 
     # ── Logging ───────────────────────────────────────────────────────────────
 
@@ -151,6 +152,20 @@ class AppState:
     def total_unrealized_pnl(self) -> float:
         with self._lock:
             return sum(p.unrealized_pnl for p in self._positions)
+
+    def register_token(self, exchange: str, token: str, trade_id: str) -> None:
+        with self._lock:
+            self._token_map[f"{exchange}|{token}"] = trade_id
+
+    def unregister_token(self, exchange: str, token: str) -> None:
+        with self._lock:
+            self._token_map.pop(f"{exchange}|{token}", None)
+
+    def update_ltp_by_token(self, exchange: str, token: str, ltp: float) -> None:
+        with self._lock:
+            trade_id = self._token_map.get(f"{exchange}|{token}")
+        if trade_id:
+            self.update_ltp(trade_id, ltp)
 
     # ── Instrument helpers ────────────────────────────────────────────────────
 

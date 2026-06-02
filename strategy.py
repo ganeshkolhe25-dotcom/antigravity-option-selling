@@ -131,14 +131,45 @@ class StrategyEngine:
         self._candle_thr.start()
         self._position_thr.start()
         self._state.log("Strategy engine STARTED")
+        self._api.start_websocket(
+            on_tick=self._on_tick,
+            on_open=self._on_ws_open,
+            on_close=lambda: self._state.log("WebSocket disconnected", "WARNING"),
+            on_error=lambda e: self._state.log(f"WebSocket error: {e}", "ERROR"),
+        )
 
     def stop(self) -> None:
         self._stop.set()
+        self._api.stop_websocket()
         self._state.is_running = False
         for thr in (self._candle_thr, self._position_thr):
             if thr and thr.is_alive():
                 thr.join(timeout=5)
         self._state.log("Strategy engine STOPPED")
+
+    # ── WebSocket callbacks ───────────────────────────────────────────────────
+
+    def _on_tick(self, tick: Dict) -> None:
+        """WebSocket tick callback — fires in the WS daemon thread."""
+        if tick.get("t") not in ("tk", "tf"):
+            return
+        token = tick.get("tk", "")
+        lp    = tick.get("lp")
+        if not token or lp is None:
+            return
+        try:
+            self._state.update_ltp_by_token(
+                tick.get("e", config.NFO_EXCHANGE), token, float(lp)
+            )
+        except (TypeError, ValueError):
+            pass
+
+    def _on_ws_open(self) -> None:
+        """Re-subscribe all active positions after WS connects / reconnects."""
+        self._state.log("WebSocket connected — live LTP feed active")
+        for pos in self._state.get_positions():
+            if pos.is_active:
+                self._api.subscribe_token(config.NFO_EXCHANGE, pos.token)
 
     # ── Candle monitor loop (every 60 s) ──────────────────────────────────────
 
@@ -312,6 +343,8 @@ class StrategyEngine:
         )
         self._state.add_position(position)
         inst.has_position = True
+        self._state.register_token(config.NFO_EXCHANGE, opt_token, trade_id)
+        self._api.subscribe_token(config.NFO_EXCHANGE, opt_token)
 
         db.add_trade(
             trade_id=trade_id,
@@ -353,11 +386,13 @@ class StrategyEngine:
             time.sleep(config.POSITION_POLL_SECONDS)
 
     def _poll_position(self, pos: Position) -> None:
-        ltp = self._api.get_ltp(exchange=config.NFO_EXCHANGE, token=pos.token)
-        if ltp is None:
-            return
-
-        self._state.update_ltp(pos.trade_id, ltp)
+        ltp = pos.current_ltp
+        if ltp <= 0:
+            # WebSocket hasn't delivered a tick yet — fall back to REST once
+            ltp = self._api.get_ltp(exchange=config.NFO_EXCHANGE, token=pos.token)
+            if ltp is None:
+                return
+            self._state.update_ltp(pos.trade_id, ltp)
 
         if ltp <= pos.target_price:
             self._state.log(
@@ -381,6 +416,8 @@ class StrategyEngine:
         if not pos.is_active:
             return
         pos.is_active = False
+        self._api.unsubscribe_token(config.NFO_EXCHANGE, pos.token)
+        self._state.unregister_token(config.NFO_EXCHANGE, pos.token)
 
         order = self._api.place_buy_order(
             exchange=config.NFO_EXCHANGE,

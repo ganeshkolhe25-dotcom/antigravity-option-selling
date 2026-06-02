@@ -371,3 +371,57 @@ class ShoonyaWrapper:
         except Exception as exc:
             logger.error("get_positions: %s", exc)
             return None
+
+    # ── WebSocket ─────────────────────────────────────────────────────────────
+
+    def start_websocket(
+        self,
+        on_tick,
+        on_order=None,
+        on_open=None,
+        on_close=None,
+        on_error=None,
+    ) -> bool:
+        if not self.is_logged_in or not self._api:
+            logger.error("start_websocket called before login")
+            return False
+        try:
+            self._api.start_websocket(
+                subscribe_callback=on_tick,
+                order_update_callback=on_order,
+                socket_open_callback=on_open,
+                socket_close_callback=on_close,
+                socket_error_callback=on_error,
+            )
+            logger.info("WebSocket started")
+            return True
+        except Exception as exc:
+            logger.error("start_websocket: %s", exc)
+            return False
+
+    def stop_websocket(self) -> None:
+        if not self._api:
+            return
+        try:
+            self._api.close_websocket()
+            logger.info("WebSocket stopped")
+        except Exception as exc:
+            logger.error("stop_websocket: %s", exc)
+
+    def subscribe_token(self, exchange: str, token: str) -> None:
+        if not self.is_logged_in or not self._api:
+            return
+        try:
+            self._api.subscribe(f"{exchange}|{token}")
+            logger.info("WS subscribed %s|%s", exchange, token)
+        except Exception as exc:
+            logger.error("subscribe_token %s|%s — %s", exchange, token, exc)
+
+    def unsubscribe_token(self, exchange: str, token: str) -> None:
+        if not self.is_logged_in or not self._api:
+            return
+        try:
+            self._api.unsubscribe(f"{exchange}|{token}")
+            logger.info("WS unsubscribed %s|%s", exchange, token)
+        except Exception as exc:
+            logger.error("unsubscribe_token %s|%s — %s", exchange, token, exc)
